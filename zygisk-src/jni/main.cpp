@@ -55,7 +55,6 @@ static bool readAll(int fd, void *buf, size_t len) {
     return true;
 }
 
-// Companion runs as root in zygiskd, so target apps never need permission to read /data/adb/
 static void companionHandler(int clientFd) {
     uint8_t cmd = 0;
     if (!readAll(clientFd, &cmd, 1)) return;
@@ -103,18 +102,15 @@ public:
         std::string procName(proc);
         env_->ReleaseStringUTFChars(args->nice_name, proc);
 
-        // Extract base package name (before ':')
         size_t colon = procName.find(':');
         pkgName_ = (colon == std::string::npos) ? procName : procName.substr(0, colon);
 
-        // Never hook system_server or critical Android/HyperOS core processes
         if (pkgName_ == "android" || pkgName_ == "system_server" ||
             pkgName_ == "com.android.systemui" || pkgName_ == "com.miui.home") {
             api_->setOption(zygisk::DLCLOSE_MODULE_LIBRARY);
             return;
         }
 
-        // Fetch config.json from root companion
         int fd = api_->connectCompanion();
         if (fd < 0) {
             api_->setOption(zygisk::DLCLOSE_MODULE_LIBRARY);
@@ -131,9 +127,7 @@ public:
         }
         close(fd);
 
-        // Fast check: only stay loaded if global enabled AND this package appears in config.json
-        bool globalEnabled = configJson_.find("\"enabled\"") != std::string::npos &&
-                             configJson_.find("\"enabled\": true") != std::string::npos ||
+        bool globalEnabled = configJson_.find("\"enabled\": true") != std::string::npos ||
                              configJson_.find("\"enabled\":true") != std::string::npos;
         std::string pkgNeedle = "\"" + pkgName_ + "\"";
         if (!globalEnabled || configJson_.find(pkgNeedle) == std::string::npos) {

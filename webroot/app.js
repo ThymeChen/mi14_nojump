@@ -1,6 +1,6 @@
 /**
  * Mi14 NoJump Guard - KernelSU WebUI Controller
- * Uses native window.ksu bridge (zero npm/bundler dependency) with browser preview mock fallback.
+ * Uses native window.ksu bridge (zero npm/bundler dependency) with timeout & error resilience.
  */
 (() => {
   "use strict";
@@ -46,25 +46,45 @@
     apps: {}
   };
 
+  function cloneObj(obj) {
+    return JSON.parse(JSON.stringify(obj));
+  }
+
   // --- KernelSU Bridge ---
   let cbSeq = 0;
   const hasKsu = () => typeof window.ksu !== "undefined" && typeof window.ksu.exec === "function";
 
-  function ksuExec(cmd) {
+  function ksuExec(cmd, timeoutMs = 8000) {
     if (!hasKsu()) {
       return Promise.resolve({ errno: 0, stdout: "", stderr: "MOCK_MODE" });
     }
-    return new Promise((resolve, reject) => {
+    return new Promise((resolve) => {
       const cbName = `ksu_exec_cb_${Date.now()}_${cbSeq++}`;
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          delete window[cbName];
+          resolve({ errno: -1, stdout: "", stderr: "EXEC_TIMEOUT" });
+        }
+      }, timeoutMs);
+
       window[cbName] = (errno, stdout, stderr) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
         delete window[cbName];
-        resolve({ errno, stdout: stdout || "", stderr: stderr || "" });
+        resolve({ errno: Number(errno), stdout: stdout || "", stderr: stderr || "" });
       };
       try {
         window.ksu.exec(cmd, "{}", cbName);
       } catch (err) {
-        delete window[cbName];
-        reject(err);
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          delete window[cbName];
+          resolve({ errno: -2, stdout: "", stderr: String(err) });
+        }
       }
     });
   }
@@ -77,6 +97,7 @@
       } catch (_) {}
     }
     const el = document.getElementById("toast");
+    if (!el) return;
     el.textContent = msg;
     el.hidden = false;
     clearTimeout(showToast._timer);
@@ -84,7 +105,7 @@
   }
 
   // --- State ---
-  let config = structuredClone(DEFAULT_CONFIG);
+  let config = cloneObj(DEFAULT_CONFIG);
   let runtime = {};
   let installedApps = [];
   let currentFilter = "all";
@@ -95,15 +116,15 @@
     if (!hasKsu()) {
       const saved = localStorage.getItem("mi14_nojump_mock_config");
       if (saved) {
-        try { config = { ...DEFAULT_CONFIG, ...JSON.parse(saved) }; } catch (_) {}
+        try { config = { ...cloneObj(DEFAULT_CONFIG), ...JSON.parse(saved) }; } catch (_) {}
       }
       return;
     }
     const res = await ksuExec(`cat "${CONFIG_FILE}" 2>/dev/null`);
     if (res.errno === 0 && res.stdout.trim()) {
       try {
-        config = { ...DEFAULT_CONFIG, ...JSON.parse(res.stdout) };
-      } catch (e) {
+        config = { ...cloneObj(DEFAULT_CONFIG), ...JSON.parse(res.stdout) };
+      } catch (_) {
         showToast("配置文件解析失败，已使用默认配置");
       }
     }
@@ -111,7 +132,8 @@
 
   async function saveConfigAndApply(silent = false) {
     const jsonText = JSON.stringify(config, null, 2);
-    document.getElementById("rawConfigEditor").value = jsonText;
+    const editor = document.getElementById("rawConfigEditor");
+    if (editor) editor.value = jsonText;
 
     if (!hasKsu()) {
       localStorage.setItem("mi14_nojump_mock_config", jsonText);
@@ -120,7 +142,6 @@
       return;
     }
 
-    // Write via base64 to avoid any shell quote escaping issues
     const b64 = btoa(unescape(encodeURIComponent(jsonText)));
     const writeRes = await ksuExec(
       `mkdir -p "${CONFIG_DIR}" && printf '%s' '${b64}' | base64 -d > "${CONFIG_FILE}.tmp" && mv "${CONFIG_FILE}.tmp" "${CONFIG_FILE}" && chmod 0644 "${CONFIG_FILE}"`
@@ -177,7 +198,6 @@
       return;
     }
 
-    // Prefer native KernelSU listPackages + getPackagesInfo API
     try {
       if (typeof window.ksu.listPackages === "function") {
         const userPkgs = JSON.parse(window.ksu.listPackages("user") || "[]");
@@ -186,42 +206,40 @@
         const sysSet = new Set(sysPkgs);
 
         if (typeof window.ksu.getPackagesInfo === "function" && allPkgs.length > 0) {
-          // Query in chunks of 100 for WebView stability
           const infos = [];
-          for (let i = 0; i < allPkgs.length; i += 100) {
-            const chunk = allPkgs.slice(i, i + 100);
+          for (let i = 0; i < allPkgs.length; i += 80) {
+            const chunk = allPkgs.slice(i, i + 80);
             const raw = window.ksu.getPackagesInfo(JSON.stringify(chunk));
             if (raw) {
               const parsed = JSON.parse(raw);
               if (Array.isArray(parsed)) infos.push(...parsed);
             }
           }
-          installedApps = infos.map(item => ({
-            packageName: item.packageName,
-            appLabel: item.appLabel || item.packageName,
-            isSystem: typeof item.isSystem === "boolean" ? item.isSystem : sysSet.has(item.packageName)
-          }));
-          sortApps();
-          renderAppList();
-          return;
+          if (infos.length > 0) {
+            installedApps = infos.map(item => ({
+              packageName: item.packageName,
+              appLabel: item.appLabel || item.packageName,
+              isSystem: typeof item.isSystem === "boolean" ? item.isSystem : sysSet.has(item.packageName)
+            }));
+            sortApps();
+            renderAppList();
+            return;
+          }
         }
       }
     } catch (err) {
       console.warn("Native KSU package API fallback:", err);
     }
 
-    // Fallback via pm list packages
     const [uRes, sRes] = await Promise.all([
       ksuExec("pm list packages -3 | sed 's/^package://'"),
       ksuExec("pm list packages -s | sed 's/^package://'")
     ]);
     const list = [];
-    (uRes.stdout || "").split(/?
-/).filter(Boolean).forEach(pkg => {
+    (uRes.stdout || "").split(/\r?\n/).filter(Boolean).forEach(pkg => {
       list.push({ packageName: pkg.trim(), appLabel: pkg.trim(), isSystem: false });
     });
-    (sRes.stdout || "").split(/?
-/).filter(Boolean).forEach(pkg => {
+    (sRes.stdout || "").split(/\r?\n/).filter(Boolean).forEach(pkg => {
       list.push({ packageName: pkg.trim(), appLabel: pkg.trim(), isSystem: true });
     });
     installedApps = list;
@@ -242,10 +260,8 @@
     const viewer = document.getElementById("logViewer");
     if (!hasKsu()) {
       viewer.textContent =
-        "[2026-12-08 10:15:02] [SYSTEM] 预览模式已启动
-" +
-        "[2026-12-08 10:15:18] [BLOCK] com.sina.weibo -> tbopen://m.taobao.com/... (URL Scheme 拦截)
-" +
+        "[2026-12-08 10:15:02] [SYSTEM] 预览模式已启动\n" +
+        "[2026-12-08 10:15:18] [BLOCK] com.sina.weibo -> tbopen://m.taobao.com/... (URL Scheme 拦截)\n" +
         "[2026-12-08 10:15:29] [ALLOW] com.sina.weibo -> com.tencent.mm (支付白名单放行)";
       return;
     }
@@ -278,7 +294,6 @@
       hint.textContent = "HyperOS 链式启动/后台弹窗拦截已激活；如需拦截前台 Scheme/DeepLink 跳转，请启用 Zygisk 并放入编译后的 arm64-v8a.so。";
     }
 
-    // System info panel
     const sysList = document.getElementById("sysInfoList");
     sysList.innerHTML = [
       ["设备代号", `${runtime.model || "-"} (${runtime.device || "-"})`],
@@ -288,14 +303,11 @@
       ["最近同步时间", runtime.updated_at || "-"]
     ].map(([k, v]) => `<div class="kv"><span>${k}</span><strong>${escapeHtml(v)}</strong></div>`).join("");
 
-    // Whitelist & raw config
     document.getElementById("wlWechat").checked = !!config.payment_whitelist?.wechat;
     document.getElementById("wlAlipay").checked = !!config.payment_whitelist?.alipay;
     document.getElementById("safeModeSwitch").checked = config.safe_mode !== false;
-    document.getElementById("globalWhitelistInput").value = (config.global_whitelist || []).join("
-");
-    document.getElementById("blockedSchemesInput").value = (config.blocked_schemes || []).join("
-");
+    document.getElementById("globalWhitelistInput").value = (config.global_whitelist || []).join("\n");
+    document.getElementById("blockedSchemesInput").value = (config.blocked_schemes || []).join("\n");
     document.getElementById("rawConfigEditor").value = JSON.stringify(config, null, 2);
   }
 
@@ -330,9 +342,10 @@
       const card = document.createElement("div");
       card.className = `app-card${isManaged ? " managed" : ""}`;
 
+      const initialChar = escapeHtml((app.appLabel || "A").slice(0, 1));
       const iconHtml = hasKsu()
-        ? `<img src="ksu://icon/${encodeURIComponent(app.packageName)}" alt="" onerror="this.remove();this.parentNode.textContent='${escapeHtml((app.appLabel || "A").slice(0, 1))}'" />`
-        : escapeHtml((app.appLabel || "A").slice(0, 1));
+        ? `<img src="ksu://icon/${encodeURIComponent(app.packageName)}" alt="" onerror="this.remove();this.parentNode.textContent='${initialChar}'" />`
+        : initialChar;
 
       const tags = [];
       if (isManaged) {
@@ -419,7 +432,6 @@
 
   // --- Event Bindings ---
   function bindEvents() {
-    // Tabs
     document.querySelectorAll(".tab-btn").forEach(btn => {
       btn.addEventListener("click", () => {
         document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
@@ -432,7 +444,6 @@
       });
     });
 
-    // Master switch
     document.getElementById("masterSwitch").addEventListener("change", async (e) => {
       config.enabled = e.target.checked;
       await saveConfigAndApply();
@@ -442,7 +453,6 @@
       await saveConfigAndApply();
     });
 
-    // Search & filter
     document.getElementById("appSearch").addEventListener("input", renderAppList);
     document.querySelectorAll(".chip").forEach(chip => {
       chip.addEventListener("click", () => {
@@ -453,7 +463,6 @@
       });
     });
 
-    // Modal
     document.getElementById("ruleEnabled").addEventListener("change", syncModalDisabledState);
     document.getElementById("btnCloseModal").addEventListener("click", closeRuleModal);
     document.getElementById("btnCancelModal").addEventListener("click", closeRuleModal);
@@ -474,7 +483,6 @@
       await saveConfigAndApply();
     });
 
-    // Whitelist quick toggles
     const onQuickWhitelistChange = async () => {
       config.payment_whitelist = {
         wechat: document.getElementById("wlWechat").checked,
@@ -489,19 +497,16 @@
 
     document.getElementById("btnSaveWhitelist").addEventListener("click", async () => {
       config.global_whitelist = document.getElementById("globalWhitelistInput").value
-        .split(/?
-/).map(s => s.trim()).filter(Boolean);
+        .split(/\r?\n/).map(s => s.trim()).filter(Boolean);
       await saveConfigAndApply();
     });
 
     document.getElementById("btnSaveSchemes").addEventListener("click", async () => {
       config.blocked_schemes = document.getElementById("blockedSchemesInput").value
-        .split(/?
-/).map(s => s.trim().toLowerCase().replace(/:\/\/.*$/, "")).filter(Boolean);
+        .split(/\r?\n/).map(s => s.trim().toLowerCase().replace(/:\/\/.*$/, "")).filter(Boolean);
       await saveConfigAndApply();
     });
 
-    // Logs
     document.getElementById("btnRefreshLogs").addEventListener("click", loadLogs);
     document.getElementById("btnClearLogs").addEventListener("click", async () => {
       if (hasKsu()) await ksuExec(`sh "${APPLY_SCRIPT}" clear_logs`);
@@ -509,7 +514,6 @@
       showToast("日志已清空");
     });
 
-    // Raw config import/export
     document.getElementById("btnCopyConfig").addEventListener("click", async () => {
       try {
         await navigator.clipboard.writeText(document.getElementById("rawConfigEditor").value);
@@ -522,17 +526,17 @@
     document.getElementById("btnImportConfig").addEventListener("click", async () => {
       try {
         const parsed = JSON.parse(document.getElementById("rawConfigEditor").value);
-        config = { ...DEFAULT_CONFIG, ...parsed };
+        config = { ...cloneObj(DEFAULT_CONFIG), ...parsed };
         sortApps();
         renderAppList();
         await saveConfigAndApply();
-      } catch (e) {
+      } catch (_) {
         showToast("JSON 格式有误，请检查后重试");
       }
     });
 
     document.getElementById("btnResetAll").addEventListener("click", async () => {
-      config = structuredClone(DEFAULT_CONFIG);
+      config = cloneObj(DEFAULT_CONFIG);
       if (hasKsu()) await ksuExec(`sh "${APPLY_SCRIPT}" reset`);
       await saveConfigAndApply(true);
       sortApps();
@@ -543,11 +547,21 @@
 
   // --- Init ---
   async function init() {
-    bindEvents();
-    await loadConfig();
-    await loadRuntime();
-    await loadInstalledApps();
+    try {
+      bindEvents();
+      await loadConfig();
+      await loadRuntime();
+      await loadInstalledApps();
+    } catch (err) {
+      const hint = document.getElementById("engineHint");
+      if (hint) hint.textContent = `初始化异常: ${err && err.message ? err.message : String(err)}`;
+    }
   }
+
+  window.addEventListener("error", (e) => {
+    const hint = document.getElementById("engineHint");
+    if (hint) hint.textContent = `脚本错误: ${e.message}`;
+  });
 
   document.addEventListener("DOMContentLoaded", init);
 })();

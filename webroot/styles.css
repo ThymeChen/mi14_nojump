@@ -57,7 +57,6 @@ body {
   padding: max(14px, env(safe-area-inset-top)) 14px max(28px, env(safe-area-inset-bottom));
 }
 
-/* Top Bar */
 .top-bar {
   display: flex;
   align-items: center;
@@ -105,7 +104,6 @@ h3 {
   color: var(--text-sub);
 }
 
-/* Status Card */
 .status-card {
   background: var(--surface);
   border: 1px solid var(--border);
@@ -154,7 +152,6 @@ h3 {
   color: var(--text-sub);
 }
 
-/* Tabs */
 .tab-bar {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -191,7 +188,6 @@ h3 {
   display: block;
 }
 
-/* Cards */
 .card {
   background: var(--surface);
   border: 1px solid var(--border);
@@ -214,7 +210,6 @@ h3 {
   color: var(--text-sub);
 }
 
-/* Search & Filter */
 .toolbar {
   margin-bottom: 12px;
 }
@@ -259,7 +254,6 @@ h3 {
   color: #fff;
 }
 
-/* App List */
 .app-list {
   display: flex;
   flex-direction: column;
@@ -355,7 +349,6 @@ h3 {
   cursor: pointer;
 }
 
-/* Settings & Switch */
 .setting-item {
   display: flex;
   align-items: center;
@@ -429,7 +422,6 @@ h3 {
   transform: translateX(20px);
 }
 
-/* Inputs & Buttons */
 textarea {
   width: 100%;
   border: 1px solid var(--border);
@@ -490,7 +482,6 @@ textarea {
   color: var(--danger);
 }
 
-/* Logs & KV */
 .log-box {
   margin: 0;
   padding: 12px;
@@ -534,7 +525,6 @@ textarea {
   color: var(--text-sub);
 }
 
-/* Modal */
 .modal-backdrop {
   position: fixed;
   inset: 0;
@@ -596,7 +586,6 @@ textarea {
   border-top: 1px solid var(--border);
 }
 
-/* Toast */
 .toast {
   position: fixed;
   left: 50%;

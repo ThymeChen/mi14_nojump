@@ -130,6 +130,13 @@ inline void Api::exemptFd(int fd) { tbl->exemptFd(fd); }
 
 } // namespace zygisk
 
-#define REGISTER_ZYGISK_MODULE(clazz) extern "C" [[gnu::visibility("default")]] void zygisk_module_entry(     zygisk::internal::api_table *table, JNIEnv *env) {     zygisk::internal::entry_impl<clazz>(table, env); }
+#define REGISTER_ZYGISK_MODULE(clazz) \
+extern "C" [[gnu::visibility("default")]] void zygisk_module_entry( \
+    zygisk::internal::api_table *table, JNIEnv *env) { \
+    zygisk::internal::entry_impl<clazz>(table, env); \
+}
 
-#define REGISTER_ZYGISK_COMPANION(func) extern "C" [[gnu::visibility("default")]] void zygisk_companion_entry(int client) {     func(client); }
+#define REGISTER_ZYGISK_COMPANION(func) \
+extern "C" [[gnu::visibility("default")]] void zygisk_companion_entry(int client) { \
+    func(client); \
+}

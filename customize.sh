@@ -8,10 +8,9 @@ CONFIG_FILE="$CONFIG_DIR/config.json"
 LOG_FILE="$CONFIG_DIR/intercept.log"
 
 ui_print "========================================="
-ui_print "   Mi14 NoJump Guard (小米14防跳转卫士)   "
+ui_print "   Mi14 NoJump Guard (小米14防跳转)   "
 ui_print "========================================="
 
-# Check architecture
 ARCH_ABI=$(getprop ro.product.cpu.abi)
 DEVICE=$(getprop ro.product.device)
 MODEL=$(getprop ro.product.model)
@@ -36,7 +35,6 @@ else
   ui_print "- KernelSU 版本: ${KSU_VER:-Unknown} (${KSU_VER_CODE:-0})"
 fi
 
-# Create persistent config directory
 mkdir -p "$CONFIG_DIR"
 chmod 0755 "$CONFIG_DIR"
 
@@ -96,7 +94,6 @@ if [ ! -f "$LOG_FILE" ]; then
   chmod 0644 "$LOG_FILE"
 fi
 
-# Check whether compiled Zygisk native binary is present
 if [ -f "$MODPATH/zygisk/arm64-v8a.so" ]; then
   ui_print "- 检测到 Zygisk 深度拦截引擎 (arm64-v8a.so)，全形式前台跳转拦截已就绪！"
 else
@@ -104,7 +101,6 @@ else
   ui_print "- 如需拦截前台 Scheme/DeepLink/Activity 跳转，请按 README 编译 zygisk-src"
 fi
 
-# Set permissions for shell scripts only (DO NOT modify webroot/ SELinux context!)
 set_perm_recursive "$MODPATH/scripts" 0 0 0755 0755
 set_perm "$MODPATH/service.sh" 0 0 0755
 set_perm "$MODPATH/action.sh" 0 0 0755

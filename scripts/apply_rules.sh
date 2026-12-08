@@ -1,6 +1,5 @@
 #!/system/bin/sh
 # Mi14 NoJump Guard - Core System Policy Engine
-# Pure Toybox/POSIX shell, zero external binary dependencies.
 
 MODDIR="${0%/*}/.."
 CONFIG_DIR="/data/adb/mi14_nojump"
@@ -15,7 +14,6 @@ log_event() {
   local ts
   ts=$(date "+%Y-%m-%d %H:%M:%S")
   echo "[$ts] $1" >> "$LOG_FILE"
-  # Keep log under 500 lines
   if [ -f "$LOG_FILE" ]; then
     local lines
     lines=$(wc -l < "$LOG_FILE" 2>/dev/null || echo 0)
@@ -25,7 +23,6 @@ log_event() {
   fi
 }
 
-# Reset previously applied appops for a package
 reset_pkg_ops() {
   local pkg="$1"
   [ -z "$pkg" ] && return
@@ -33,7 +30,6 @@ reset_pkg_ops() {
   cmd appops set "$pkg" SYSTEM_ALERT_WINDOW default 2>/dev/null
 }
 
-# Reset all previously applied packages
 reset_all() {
   if [ -f "$APPLIED_LIST" ]; then
     while IFS= read -r pkg; do
@@ -45,18 +41,16 @@ reset_all() {
   rm -f /data/system/ifw/mi14_nojump.xml
 }
 
-# Parse top-level "enabled": true/false
 is_global_enabled() {
   [ ! -f "$CONFIG_FILE" ] && echo "0" && return
-  if grep -q '"enabled"[[:space:]]*:[[:space:]]*true' "$CONFIG_FILE"; then
-    echo "1"
-  else
-    echo "0"
-  fi
+  local first_line
+  first_line=$(sed -n '/"enabled"[[:space:]]*:/ { p; q; }' "$CONFIG_FILE")
+  case "$first_line" in
+    *true*) echo "1" ;;
+    *) echo "0" ;;
+  esac
 }
 
-# Extract enabled app packages and their block_chain_launch / block_overlay flags
-# Relies on normalized JSON written by WebUI or customize.sh
 apply_policies() {
   reset_all
 
@@ -66,41 +60,56 @@ apply_policies() {
   : > "$APPLIED_LIST"
 
   if [ "$enabled" = "1" ] && [ -f "$CONFIG_FILE" ]; then
-    # Extract package blocks inside "apps": { ... } using awk (available in Android Toybox/BusyBox)
-    awk '
-      /"apps"[[:space:]]*:/ { in_apps=1; next }
-      in_apps && /^[[:space:]]*\}/ { in_apps=0 }
-      in_apps {
-        if (match($0, /"([a-zA-Z0-9_.]+)"[[:space:]]*:[[:space:]]*\{/)) {
-          pkg = substr($0, RSTART+1, RLENGTH-1)
-          sub(/".*/, "", pkg)
-          app_enabled = 1
-          chain = 1
-          overlay = 0
-        }
-        if (pkg != "") {
-          if ($0 ~ /"enabled"[[:space:]]*:[[:space:]]*false/) app_enabled = 0
-          if ($0 ~ /"block_chain_launch"[[:space:]]*:[[:space:]]*false/) chain = 0
-          if ($0 ~ /"block_overlay"[[:space:]]*:[[:space:]]*true/) overlay = 1
-          if ($0 ~ /\}/) {
-            if (app_enabled == 1) {
-              print pkg "|" chain "|" overlay
-            }
-            pkg = ""
-          }
-        }
-      }
-    ' "$CONFIG_FILE" | while IFS='|' read -r pkg chain overlay; do
-      [ -z "$pkg" ] && continue
-      echo "$pkg" >> "$APPLIED_LIST"
-      # HyperOS / MIUI op 10021: MIUI_START_ACTIVITY_FROM_BACKGROUND (链式启动/后台弹出界面)
-      if [ "$chain" = "1" ]; then
-        cmd appops set "$pkg" 10021 deny 2>/dev/null
+    in_apps=0
+    cur_pkg=""
+    app_enabled=1
+    chain=1
+    overlay=0
+
+    while IFS= read -r line; do
+      trimmed=$(printf '%s' "$line" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+      if [ "$in_apps" = "0" ]; then
+        case "$trimmed" in
+          '"apps"'*':'*'{'*)
+            in_apps=1
+            case "$trimmed" in *'{}'*) in_apps=0 ;; esac
+            ;;
+        esac
+        continue
       fi
-      if [ "$overlay" = "1" ]; then
-        cmd appops set "$pkg" SYSTEM_ALERT_WINDOW deny 2>/dev/null
+
+      if [ -z "$cur_pkg" ]; then
+        case "$trimmed" in
+          '}'|'},')
+            in_apps=0
+            ;;
+          '"'*'":'*'{'*)
+            cur_pkg=$(printf '%s' "$trimmed" | sed 's/^"\([^"]*\)".*/\1/')
+            app_enabled=1
+            chain=1
+            overlay=0
+            ;;
+        esac
+      else
+        case "$trimmed" in
+          '"enabled"'*':'*false*) app_enabled=0 ;;
+          '"block_chain_launch"'*':'*false*) chain=0 ;;
+          '"block_overlay"'*':'*true*) overlay=1 ;;
+          '}'|'},')
+            if [ "$app_enabled" = "1" ] && [ -n "$cur_pkg" ]; then
+              echo "$cur_pkg" >> "$APPLIED_LIST"
+              if [ "$chain" = "1" ]; then
+                cmd appops set "$cur_pkg" 10021 deny 2>/dev/null
+              fi
+              if [ "$overlay" = "1" ]; then
+                cmd appops set "$cur_pkg" SYSTEM_ALERT_WINDOW deny 2>/dev/null
+              fi
+            fi
+            cur_pkg=""
+            ;;
+        esac
       fi
-    done
+    done < "$CONFIG_FILE"
 
     if [ -f "$APPLIED_LIST" ]; then
       count=$(wc -l < "$APPLIED_LIST" 2>/dev/null | tr -d ' ')

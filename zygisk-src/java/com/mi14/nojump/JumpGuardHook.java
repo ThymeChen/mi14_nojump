@@ -1,6 +1,5 @@
 package com.mi14.nojump;
 
-import android.app.Activity;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.net.Uri;
@@ -18,11 +17,6 @@ import java.util.Set;
 
 /**
  * Mi14 NoJump Guard - In-Process ActivityTaskManager Binder Proxy
- *
- * Wraps ActivityTaskManager.IActivityTaskManagerSingleton inside ONLY the target app's
- * process (zero system_server modification, zero bootloop risk, zero impact on other apps).
- * Intercepts all outbound startActivity / startActivities / startActivityIntentSender IPC calls
- * while preserving same-package navigation and system critical UI (permissions, file pickers).
  */
 public final class JumpGuardHook {
     private static final String TAG = "Mi14NoJump";
@@ -129,12 +123,10 @@ public final class JumpGuardHook {
             targetPkg = comp.getPackageName();
         }
 
-        // 1. Always allow same-package internal navigation
         if (targetPkg != null && targetPkg.equals(sSelfPkg)) {
             return false;
         }
 
-        // 2. Always allow safe system dialogs & user-whitelisted target apps
         if (targetPkg != null && sWhitelist.contains(targetPkg)) {
             return false;
         }
@@ -148,7 +140,6 @@ public final class JumpGuardHook {
             }
         }
 
-        // 3. Inspect URI / Scheme
         Uri data = intent.getData();
         String scheme = (data != null && data.getScheme() != null)
             ? data.getScheme().toLowerCase() : null;
@@ -166,7 +157,6 @@ public final class JumpGuardHook {
             if (sBlockedSchemes.isEmpty() || sBlockedSchemes.contains(scheme)) {
                 return true;
             }
-            // Any other custom third-party URL scheme
             return true;
         }
 
@@ -180,7 +170,6 @@ public final class JumpGuardHook {
             return true;
         }
 
-        // 4. Explicit jump to any other third-party package
         if (sBlockCrossApp && targetPkg != null && !targetPkg.equals(sSelfPkg)) {
             return true;
         }
@@ -221,7 +210,7 @@ public final class JumpGuardHook {
 
         private Object returnSilentSuccess(Method method) {
             Class<?> ret = method.getReturnType();
-            if (ret == int.class) return 0; // ActivityManager.START_SUCCESS (silent drop, no crash)
+            if (ret == int.class) return 0;
             if (ret == boolean.class) return false;
             return null;
         }
