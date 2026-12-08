@@ -1,0 +1,6 @@
+id=mi14_nojump
+name=Mi14 NoJump Guard (小米14防跳转卫士)
+version=v1.0.0
+versionCode=100
+author=Nekoko
+description=专为小米14 (HyperOS / KernelSU) 打造的指定应用全形式跳转拦截模块，内置原生 WebUI 管理界面与 Zygisk 深度拦截引擎源码，不影响系统与应用正常运行。

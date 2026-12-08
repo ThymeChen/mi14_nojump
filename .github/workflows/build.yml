@@ -1,0 +1,30 @@
+name: Build Mi14 NoJump Guard (arm64-v8a Zygisk + WebUI)
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Build Full KernelSU Module ZIP
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          chmod +x zygisk-src/build.sh
+          ./zygisk-src/build.sh
+
+      - name: Upload Flashable Module ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: mi14-nojump-ksu-full-arm64
+          path: mi14_nojump_ksu_full_arm64.zip

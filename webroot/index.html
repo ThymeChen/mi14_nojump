@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Mi14 NoJump Guard</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="top-bar">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">🛡️</div>
+        <div>
+          <h1>NoJump Guard</h1>
+          <p id="deviceBadge" class="subtitle">正在检测小米14环境…</p>
+        </div>
+      </div>
+      <label class="switch" title="全局总开关">
+        <input type="checkbox" id="masterSwitch" checked />
+        <span class="slider"></span>
+      </label>
+    </header>
+
+    <!-- Status Banner -->
+    <section class="status-card" id="statusCard">
+      <div class="status-row">
+        <div>
+          <span class="status-pill" id="engineBadge">检测中</span>
+          <span class="status-meta" id="managedCount">已管控 0 个应用</span>
+        </div>
+        <button class="btn-ghost" id="btnReapply">立即应用</button>
+      </div>
+      <p class="status-hint" id="engineHint">正在读取模块运行状态…</p>
+    </section>
+
+    <!-- Navigation Tabs -->
+    <nav class="tab-bar" role="tablist">
+      <button class="tab-btn active" data-tab="apps">应用规则</button>
+      <button class="tab-btn" data-tab="whitelist">白名单</button>
+      <button class="tab-btn" data-tab="logs">拦截日志</button>
+      <button class="tab-btn" data-tab="settings">配置</button>
+    </nav>
+
+    <!-- Main Content Panels -->
+    <main class="content">
+      <!-- Tab 1: Apps -->
+      <section class="tab-panel active" id="panel-apps">
+        <div class="toolbar">
+          <div class="search-box">
+            <input type="search" id="appSearch" placeholder="搜索应用名称或包名…" autocomplete="off" />
+          </div>
+          <div class="filter-row">
+            <button class="chip active" data-filter="all">全部用户应用</button>
+            <button class="chip" data-filter="managed">仅已拦截</button>
+            <button class="chip" data-filter="system">含系统应用</button>
+          </div>
+        </div>
+        <div id="appList" class="app-list">
+          <div class="empty-state">正在加载已安装应用列表…</div>
+        </div>
+      </section>
+
+      <!-- Tab 2: Whitelist & Schemes -->
+      <section class="tab-panel" id="panel-whitelist">
+        <div class="card">
+          <h2>快捷支付/登录放行</h2>
+          <p class="desc">开启后，受控应用仍可正常调起微信/支付宝完成支付或授权登录，不影响日常使用。</p>
+          <div class="setting-item">
+            <div>
+              <div class="item-title">放行微信 (com.tencent.mm)</div>
+              <div class="item-sub">允许微信支付、微信登录回调</div>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="wlWechat" checked />
+              <span class="slider"></span>
+            </label>
+          </div>
+          <div class="setting-item">
+            <div>
+              <div class="item-title">放行支付宝 (com.eg.android.AlipayGphone)</div>
+              <div class="item-sub">允许支付宝收银台与账单回调</div>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="wlAlipay" checked />
+              <span class="slider"></span>
+            </label>
+          </div>
+          <div class="setting-item">
+            <div>
+              <div class="item-title">系统安全保护模式</div>
+              <div class="item-sub">始终放行系统权限弹窗、文件选择器、相册与相机</div>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="safeModeSwitch" checked />
+              <span class="slider"></span>
+            </label>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>全局目标应用白名单</h2>
+          <p class="desc">允许被任意应用跳转的目标包名（每行一个）。</p>
+          <textarea id="globalWhitelistInput" rows="6" spellcheck="false"></textarea>
+          <div class="card-actions">
+            <button class="btn-primary" id="btnSaveWhitelist">保存白名单</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>重点拦截 URL Scheme</h2>
+          <p class="desc">常见电商、广告与快应用唤起协议（每行一个，无需带 ://）。</p>
+          <textarea id="blockedSchemesInput" rows="5" spellcheck="false"></textarea>
+          <div class="card-actions">
+            <button class="btn-primary" id="btnSaveSchemes">保存协议列表</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Tab 3: Logs -->
+      <section class="tab-panel" id="panel-logs">
+        <div class="card">
+          <div class="card-head">
+            <h2>实时拦截与策略日志</h2>
+            <div class="btn-group">
+              <button class="btn-ghost" id="btnRefreshLogs">刷新</button>
+              <button class="btn-danger-ghost" id="btnClearLogs">清空</button>
+            </div>
+          </div>
+          <pre id="logViewer" class="log-box">暂无日志…</pre>
+        </div>
+      </section>
+
+      <!-- Tab 4: Settings / Config -->
+      <section class="tab-panel" id="panel-settings">
+        <div class="card">
+          <h2>设备与引擎信息</h2>
+          <div class="kv-list" id="sysInfoList">
+            <div class="kv"><span>状态</span><strong>加载中…</strong></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>配置导入与导出 (JSON)</h2>
+          <p class="desc">配置文件持久化保存在 <code>/data/adb/mi14_nojump/config.json</code>。</p>
+          <textarea id="rawConfigEditor" rows="8" spellcheck="false"></textarea>
+          <div class="card-actions">
+            <button class="btn-ghost" id="btnCopyConfig">复制 JSON</button>
+            <button class="btn-primary" id="btnImportConfig">保存并应用</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>危险操作</h2>
+          <div class="card-actions start">
+            <button class="btn-danger" id="btnResetAll">重置所有配置与系统策略</button>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Per-App Rule Modal -->
+  <div class="modal-backdrop" id="ruleModal" hidden>
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <div>
+          <h3 id="modalAppName">应用名称</h3>
+          <p id="modalAppPkg" class="subtitle">com.example.app</p>
+        </div>
+        <button class="icon-close" id="btnCloseModal" aria-label="关闭">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="setting-item">
+          <div>
+            <div class="item-title">启用该应用防跳转</div>
+            <div class="item-sub">关闭后将彻底放行该应用的所有跳转</div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="ruleEnabled" />
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="rule-group" id="ruleDetails">
+          <div class="setting-item">
+            <div>
+              <div class="item-title">拦截跨应用 Activity 跳转</div>
+              <div class="item-sub">禁止显式/隐式启动其他第三方应用（同应用内页面正常放行）</div>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="ruleCrossApp" />
+              <span class="slider"></span>
+            </label>
+          </div>
+          <div class="setting-item">
+            <div>
+              <div class="item-title">拦截 URL Scheme / Deep Link</div>
+              <div class="item-sub">阻止 tbopen://、jdmobile://、intent://、快应用等摇一摇/广告唤起</div>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="ruleScheme" />
+              <span class="slider"></span>
+            </label>
+          </div>
+          <div class="setting-item">
+            <div>
+              <div class="item-title">拦截外链与浏览器跳转</div>
+              <div class="item-sub">阻止通过 ACTION_VIEW 调起外部浏览器或 App Links</div>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="ruleBrowser" />
+              <span class="slider"></span>
+            </label>
+          </div>
+          <div class="setting-item">
+            <div>
+              <div class="item-title">拦截应用商店跳转</div>
+              <div class="item-sub">阻止 market:// 及调起小米应用商店下载推广应用</div>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="ruleMarket" />
+              <span class="slider"></span>
+            </label>
+          </div>
+          <div class="setting-item">
+            <div>
+              <div class="item-title">拦截系统分享/选择器</div>
+              <div class="item-sub">阻止 ACTION_CHOOSER / ACTION_SEND 跳出当前应用</div>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="ruleChooser" />
+              <span class="slider"></span>
+            </label>
+          </div>
+          <div class="setting-item">
+            <div>
+              <div class="item-title">HyperOS 链式启动与后台弹出拦截</div>
+              <div class="item-sub">系统级禁止后台拉起界面 (appops 10021 deny)</div>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="ruleChainLaunch" />
+              <span class="slider"></span>
+            </label>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn-ghost" id="btnCancelModal">取消</button>
+        <button class="btn-primary" id="btnSaveAppRule">保存规则</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="toast" hidden></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
